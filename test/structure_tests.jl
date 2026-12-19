@@ -60,3 +60,16 @@ iv(v) = Int[Int(x) for x in v]
     I = GKZSystem([[1, 1]], ["1/2"], ["0", "1"])
     @test parameter_neighborhood(I).epsilon == 1 // 4
 end
+
+@testset "the higher Euler–Koszul ranks against the rank jump" begin
+    A, b, w = [[1, 1], [0, 1]], [-1, 0], [0, 0]
+    @test only(lattice_contributions(GKZSystem(A, b, w))).ranks == [1, 0, 0]
+    G = GKZSystem(A, b, w)
+    N = only(G.lattices).module_
+    interval_homology_table(N)
+    N.table[(-1, 2, 2, 2)] = 1
+    @test rank_jump(G) == 0
+    @test euler_koszul_ranks(N) == [1, 0, 1]
+    @test_throws ErrorException lattice_contributions(G)
+    @test isempty(lattice_contributions(GKZSystem([[1, 1], [2, 2]], ["1", "1"], ["0", "1"])))
+end

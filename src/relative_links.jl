@@ -143,7 +143,7 @@ function _link_model(N::RelativeFaceModule, s::Int, t::Int)
 end
 
 function _link_model_cached(N::RelativeFaceModule, s::Int, t::Int)
-    return get!(() -> _link_model(N, s, t), N.links, (s, t))
+    return get!(() -> _link_model(N, s, t), N.links, _births(N, s, t))
 end
 
 function _wedge_inclusion(N::RelativeFaceModule, F::Vector{Int}, D::Int)
@@ -216,7 +216,7 @@ end
 
 const CYCLE_LIMIT = 14
 
-function _cycle_kernel(N::RelativeFaceModule, L::_LinkModel, z::Int, D::Int; count_only::Bool=false)
+function _cycle_kernel(N::RelativeFaceModule, L::_LinkModel, z::Int, D::Int; count_only::Bool=false, parts::Bool=false)
     z < 0 && return 0
     total = _total(L, z)
     total == 0 && return 0
@@ -322,73 +322,42 @@ function _cycle_kernel(N::RelativeFaceModule, L::_LinkModel, z::Int, D::Int; cou
     P = _extend_columns(zeros(QQ, 2b, 0), projected)
     ell = size(P, 2)
     mu += size(Psi, 2) - ell
+    parts && return (mu, P, lambda)
     ell == 0 && return mu
-    for m in 0:ell
-        for c in 0:min(m, ell ÷ 2)
-            rest = ell - 2c
-            j0 = m - c
-            j0 <= rest || continue
-            for S2 in _combinations(b, c)
-                others = setdiff(0:b-1, S2)
-                rest <= length(others) || continue
-                for S1i in _combinations(length(others), rest)
-                    S1 = others[S1i .+ 1]
-                    for J0i in _combinations(rest, j0)
-                        J0 = S1[J0i .+ 1]
-                        free = setdiff(S1, J0)
-                        value = zero(QQ)
-                        for mask in 0:(1<<length(free))-1
-                            extra = [free[i] for i in eachindex(free) if (mask >> (i - 1)) & 1 == 1]
-                            A0 = vcat(J0, extra)
-                            rows = Int[]
-                            for j in 0:b-1
-                                if j in S2
-                                    push!(rows, 2j + 1, 2j + 2)
-                                elseif j in A0
-                                    push!(rows, 2j + 1)
-                                elseif j in S1
-                                    push!(rows, 2j + 2)
-                                end
-                            end
-                            p = _det_qq(P[rows, :])
-                            iszero(p) && continue
-                            term = isodd(length(A0)) ? -p : p
-                            for j in extra
-                                term *= lambda[j+1]
-                            end
-                            value += term
-                        end
-                        iszero(value) || return mu + m
-                    end
-                end
-            end
-        end
+    rank_qq(P) == ell || error("GKZSeries: internal check failed: every cycle polynomial vanishes")
+    Q = Matrix{QQ}(undef, b, ell)
+    for j in 1:b
+        Q[j, :] = P[2j, :] - lambda[j] * P[2j-1, :]
     end
-    error("GKZSeries: internal check failed: every cycle polynomial vanishes")
+    return mu + ell - rank_qq(Q)
 end
 
 function _backend_homology(N::RelativeFaceModule, s::Int, t::Int, p::Int, D::Int, backend::Symbol)
     D > nforms(N) && return 0
     s >= t && return 0
     any(G -> s < N.birth[G] <= t, N.faces) || return 0
-    L = _link_model_cached(N, s, t)
+    B = _births(N, s, t)
+    L = get!(() -> _link_model(N, s, t), N.links, B)
     kernel = backend == :link ? _link_kernel : _cycle_kernel
+    k(z) = get!(() -> kernel(N, L, z, D), N.kernels, (backend, B, z, D))
     z = D - p
-    return kernel(N, L, z, D) + kernel(N, L, z - 1, D) - _link_rank_count(N, L, z - 1, D)
+    return k(z) + k(z - 1) - _link_rank_count(N, L, z - 1, D)
 end
 
 function cycle_count(N::RelativeFaceModule, s::Integer, t::Integer, p::Integer, D::Integer)
     _check_interval(N, s, t)
     (p < 0 || D < 0 || p > D || D > nforms(N) || s >= t) && return 0
     any(G -> s < N.birth[G] <= t, N.faces) || return 0
+    p, D = Int(p), Int(D)
     L = _link_model_cached(N, Int(s), Int(t))
     return max(_cycle_kernel(N, L, Int(D - p), Int(D); count_only=true), _cycle_kernel(N, L, Int(D - p - 1), Int(D); count_only=true))
 end
 
-function interval_homology(N::RelativeFaceModule, s::Integer, t::Integer, p::Integer, D::Integer; backend::Symbol=:direct)
+function interval_homology(N::RelativeFaceModule, s::Integer, t::Integer, p::Integer, D::Integer; backend::Symbol=:support)
     _check_interval(N, s, t)
     (p < 0 || D < 0 || p > D) && return 0
-    backend == :direct && return _homology(N, Int(s), Int(t), Int(p), Int(D))
-    backend in (:link, :cycles) || throw(GKZInputError("unknown backend $backend; use :direct, :link or :cycles"))
+    backend in (:support, :direct, :link, :cycles) || throw(GKZInputError("unknown backend $backend; use :support, :direct, :link or :cycles"))
+    (p > nforms(N) || D > nforms(N) + 1) && return 0
+    backend in (:support, :direct) && return _homology(N, Int(s), Int(t), Int(p), Int(D), backend == :support ? :support : :koszul)
     return _backend_homology(N, Int(s), Int(t), Int(p), Int(D), backend)
 end

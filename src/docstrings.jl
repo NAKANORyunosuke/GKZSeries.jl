@@ -56,26 +56,31 @@ The number `n` of vertices.
 @doc """
     good_faces(N)
 
-The good faces, sorted lexicographically.
+The good faces, sorted lexicographically. Each call returns new vectors; changing them does not
+change `N`.
 """ good_faces
 
 @doc """
     births(N)
 
-The pairs `(G, birth(G))` for all good faces `G`.
+The pairs `(G, birth(G))` for all good faces `G`, with new vectors `G` on each call.
 """ births
 
 @doc """
     minimal_good_faces(N)
 
-The good faces `G` with `birth(G) = |G|`. Their monomials generate `N`.
+The good faces `G` with `birth(G) = |G|`. Their monomials generate `N`. Each call returns new
+vectors.
 """ minimal_good_faces
 
 @doc """
-    interval_homology(N, s, t, p, D; backend = :direct)
+    interval_homology(N, s, t, p, D; backend = :support)
 
-`dim H_p(Θ; N_t/N_s)_D` for `-1 ≤ s ≤ t ≤ e`. The default backend `:direct` uses the Koszul
-complex on the monomial basis and exact linear algebra over the rationals.
+`dim H_p(Θ; N_t/N_s)_D` for `-1 ≤ s ≤ t ≤ e`. The default backend `:support` uses the subcomplex
+of the Koszul complex spanned by the squarefree monomials `s^F` tensored with `∧E_F^⊥`, where
+`E_F^⊥` is the space of linear forms vanishing on the columns of the face `F`; the inclusion is a
+quasi-isomorphism ([VK] Lemma 3.5). The backend `:direct` uses the whole Koszul complex on the
+monomial basis. Both use exact linear algebra over the rationals.
 
 The backends `:link` and `:cycles` compute the same number from the relative links of the faces of
 the birth interval ([VK] Theorem 3.3, Corollary 3.4). `:link` uses the ranks of the transferred
@@ -89,7 +94,8 @@ and throws
     interval_homology_table(N)
 
 All nonzero `c_p(s,t;D) = dim H_p(Θ; N_t/N_s)_D` with `-1 ≤ s < t ≤ e` and `0 ≤ p ≤ D ≤ e`,
-as a dictionary keyed by `(s, t, p, D)`.
+as a dictionary keyed by `(s, t, p, D)`. The table is computed once and kept in `N`; each call
+returns a new dictionary, so changing it changes neither `N` nor the system it belongs to.
 """ interval_homology_table
 
 @doc """
@@ -182,6 +188,35 @@ the exponent lattices and, for each lattice, its good faces and relative face mo
 """ GKZSystem
 
 @doc """
+    GKZPreprocessing(A, w)
+
+The part of the construction of `GKZSystem` that depends only on `A` and `w`: the independent
+rows, the lattice index, the reduced Gröbner basis of the toric ideal, the initial ideal, the
+regular triangulation with its indices and normalized volume, the facets of the cone and the
+residue classes of each maximal simplex. When every maximal simplex has index one and the walk over
+the triangulation runs with integer tableaux, the residue classes are built by the first
+`GKZSystem(P, beta)`, and `logarithmic_profile(P, beta)` and `holonomic_rank(P, beta)` use the
+distribution counted during the walk. `A` and `w` are copied, so later changes to them do not
+affect the object. `GKZSystem(P, beta)` builds the system for a parameter `beta` from `P`; the
+result equals `GKZSystem(A, beta, w)`, and its arrays are copies, so changing them does not affect
+`P` or later systems. Nothing is cached elsewhere: dropping `P` releases the data.
+The same `GKZUnsupportedError` and `GKZInputError` as for `GKZSystem(A, beta, w)` are raised for
+`A` and `w`; `GKZSystem(P, beta)` raises `GKZInputError` if `beta` has the wrong length.
+""" GKZPreprocessing
+
+@doc """
+    logarithmic_profile(P::GKZPreprocessing, beta)
+    holonomic_rank(P::GKZPreprocessing, beta)
+
+The logarithmic profile and the holonomic rank of `GKZSystem(P, beta)`. If every maximal simplex
+of the triangulation has index 1 and `beta` lies in the semigroup `ℕA`, which is then decided by
+the signs of `beta` on the inward normals of the facets of the cone, the profile is
+`Σ_σ t^{k_σ}` over the maximal simplices `σ`, where `k_σ` is the number of rows of `A_σ^{-1}A`
+whose first nonzero entry is negative; the good faces and relative face modules are not built.
+Otherwise the system is built and the general computation is used.
+""" logarithmic_profile(::GKZPreprocessing, ::Any)
+
+@doc """
     ExponentLattice
 
 An exponent lattice `λ + ker_ℤ A` with a nonzero contribution. Fields: `label` (the fractional
@@ -239,14 +274,17 @@ common divisor of the maximal minors of `A`. Their sum is `normalized_volume(G)`
 @doc """
     exponent_lattices(G)
 
-The exponent lattices with a nonzero contribution, sorted by label.
+The exponent lattices with a nonzero contribution, sorted by label. Each call returns new
+lattices, including their faces, simplices and relative face modules.
 """ exponent_lattices
 
 @doc """
     relative_face_module(L::ExponentLattice)
     relative_face_modules(G)
 
-The relative face module of one lattice, or of every lattice of `G`.
+`relative_face_module(L)` returns the module of the given lattice `L`. Each call of
+`relative_face_modules(G)` gives a separate copy of each module with empty caches. Keep the
+returned module to reuse its tables across several computations.
 """ relative_face_modules
 
 @doc """
@@ -258,7 +296,12 @@ The relative face module of one lattice, or of every lattice of `G`.
 @doc """
     rank_jump(G)
 
-`P(1) - vol(A)`.
+When the Euler equations are consistent, `P(1) - vol(A)`, which is nonnegative ([HG] Corollary 5.4);
+a negative value stops with an internal check failure. When they are inconsistent, the solution
+space is zero, there is no lattice, and the value is `0`, the sum of the empty lattice
+contributions. The volume is not subtracted in this case; `is_consistent(G)` distinguishes it from
+a consistent system without a jump, and `holonomic_rank(G) - normalized_volume(G)` gives the
+signed difference.
 """ rank_jump
 
 @doc """
@@ -283,6 +326,8 @@ One element `Φ_Λ(a)` of the basis of formal series solutions of one exponent l
 
 The base point `λ` of each exponent lattice, chosen by the following rule:
 among the lowest points of the realized good strata, the lexicographically smallest.
+It is computed from the fake exponents of the lattice whose negative support is a good face; the
+lowest points of all the strata are not computed.
 """ canonical_base
 
 @doc """
@@ -307,6 +352,10 @@ lists monomials whose classes form a basis of the leading coefficient space
 A basis of the space of formal series solutions of `G` in the direction of `w`, made lattice by
 lattice from the relative face modules ([HG] Propositions 2.5 and 3.4). Its length is `holonomic_rank(G)`.
 The base point `λ` of each lattice is the one of [`canonical_base`](@ref).
+
+The basis is computed once and kept in `G`. Each call copies the data of each lattice, including
+its relative face module, once. Elements of the same lattice share these data within the returned
+basis. Changes to the result leave `G` and the results of other calls unchanged.
 """ series_basis
 
 @doc """
@@ -314,6 +363,10 @@ The base point `λ` of each lattice is the one of [`canonical_base`](@ref).
 
 The coefficient of `x^v` in the series `S`, as a `Dict` sending `α` to the coefficient of
 `Y^α`, where `Y_j = log x_j`. The exponent `v` must lie in the lattice of `S`.
+
+If `λ` and `v` are integral and only the constant term of the normalizing factor is needed,
+common factors cancel before multiplication. A remaining interval of more than `10^7` factors
+raises `GKZResourceLimitError`. In the other cases the limit applies to each `|λ_j - v_j|`.
 """ series_coefficient
 
 @doc """
@@ -321,30 +374,45 @@ The coefficient of `x^v` in the series `S`, as a `Dict` sending `α` to the coef
 
 All terms `(v, coefficient)` of `S` with `w·(v - λ) ≤ K` and a nonzero coefficient, sorted by
 weight. Every such term is listed.
+
+The exponents and the bounds of the enumeration are exact integers and rationals of any size. A
+stratum whose interval is empty contributes nothing however large its bounds are. The enumeration
+stops with `GKZResourceLimitError` if more than `10^7` points would be enumerated. The limits
+of `series_coefficient` also apply to the individual terms.
 """ truncated_series
 
 @doc """
     series_in_box(S, lower, upper)
 
 All terms `(v, c)` of the series `S` whose exponent satisfies `lower ≤ v ≤ upper` coordinatewise, in
-the order of `truncated_series`. The corners are vectors of exact rationals. On the box the weight
+the order of `truncated_series`. The box inequalities are imposed before enumerating lattice points.
+The corners are vectors of exact rationals. On the box the weight
 `w·(v - λ)` is at most `Σ_j max(w_j(lower_j - λ_j), w_j(upper_j - λ_j))`, so the terms are those of
-`truncated_series` with this bound that lie in the box.
+`truncated_series` with this bound that lie in the box. If the corners coincide, only that
+point is checked. A point outside the lattice or with zero coefficient gives an empty result.
 """ series_in_box
 
 @doc """
     check_series(G, S, K)
 
-Substitutes the truncation of `S` into the Euler equations and the toric equations, checks the
-logarithmic degree, and checks one leading coefficient against the formula. Returns
-`(true, number_of_terms)` or `(false, reason)`.
+For a nonnegative rational `K`, substitutes the truncation of `S` into the equations of `G`, checks the logarithmic degree, and
+checks one leading coefficient against the formula. Returns `(true, number_of_terms)` or
+`(false, reason)`.
+
+The Euler equations are taken from the input matrix `A` and the parameter `β` of `G`, on all of
+its rows: for every term `x^v p_v(log x)` and every row `i`, all coefficients of
+`((Av)_i - β_i) p_v(Y) + Σ_j a_ij ∂p_v/∂Y_j` must vanish. When the Euler equations of `G` are
+inconsistent, every nonzero series fails. The toric equations are those of the Gröbner basis of
+the toric ideal of `G`; a coefficient of `S` at an exponent outside its lattice is zero. The series
+`S` may come from another system; its number of coordinates must be the number of columns of `A`.
 """ check_series
 
 @doc """
     check_basis_independence(G)
 
 Whether the series of `series_basis(G)` are linearly independent, checked on the leading
-coefficients of each lattice.
+coefficients of each lattice. The check uses `series_coefficient` at selected exponents and
+can raise `GKZResourceLimitError` under the same limits on the normalizing factors.
 """ check_basis_independence
 
 @doc """
@@ -364,8 +432,10 @@ lowest points of several strata may share the least weight.
 @doc """
     actual_exponents(G)
 
-The pairs `(lattice, v)` of the leading exponents of the series solutions, computed from the
-coefficient quotients, not from the fake exponents.
+The pairs `(lattice, v)` of the leading exponents of the series solutions. The candidates are the
+fake exponents `v` whose negative support `I(v)` is a good face; `v` is kept when `e_{I(v)}` does not
+lie in the submodule generated by the candidates of strictly smaller weight, tested on the
+coefficient quotient in degree `|I(v)|`. The lowest points of all the strata are not computed.
 
 See `leading_groups` for the definition.
 """ actual_exponents
@@ -389,14 +459,17 @@ The matrix whose entry `(l+1, q+1)` counts the basis elements with leading logar
 @doc """
     standard_pairs(G)
 
-The standard pairs `(a, σ)` of `in_w(I_A)`, sorted by `(|σ|, σ, a)`.
+The standard pairs `(a, σ)` of `in_w(I_A)`, sorted by `(|σ|, σ, a)`. When `in_w(I_A)` is squarefree
+they are the pairs `(0, σ)` of the maximal simplices, and the faces are not enumerated.
 """ standard_pairs
 
 @doc """
     fake_exponents(G)
 
 The fake exponents of `G`: the solutions of `Av = β` with `v_j = a_j` off `σ`, over the
-standard pairs `(a, σ)` (SST Theorem 3.2.10).
+standard pairs `(a, σ)` (SST Theorem 3.2.10). Each of them satisfies `Av = β` on every row of
+`A`. The list is empty when the Euler equations are inconsistent. The standard pairs do not
+depend on `β`, and `standard_pairs(G)` is the same as for a consistent system.
 """ fake_exponents
 
 @doc """
@@ -407,6 +480,8 @@ Generators of the fake indicial ideal of [SST] §3.1 in the variables `s_0, …,
 distraction `[s]_u = ∏_j ∏_{0 ≤ k < u_j} (s_j - k)` of each minimal generator `∂^u` of `in_w(I_A)`, in the
 order of `initial_ideal(G)`. Each polynomial is a list of `(exponents, coefficient)` in decreasing degree
 reverse lexicographic order. The zeros of the ideal are the fake exponents ([SST] Theorem 3.2.10).
+When the Euler equations are inconsistent, a combination of the Euler operators of all the rows is a
+nonzero constant, the ideal is the unit ideal, and the only generator returned is `1`.
 """ fake_indicial_ideal
 
 @doc """
@@ -434,7 +509,9 @@ and `ranks` and the profile are compared with `euler_koszul_ranks(G)` and `logar
 
 For each exponent lattice: the generic rank `f_Λ`, the profile, the ranks of the Koszul homology,
 the dimensions `dim H_p(Θ;N_Λ)_D`, the excess `P_Λ(1) - f_Λ` and whether `N_Λ` is Cohen–Macaulay
-at its homogeneous maximal ideal ([HG] Corollary 5.4). The excesses add up to `rank_jump(G)`.
+at its homogeneous maximal ideal ([HG] Corollary 5.4). The excesses add up to `rank_jump(G)`, and
+this is checked. When the Euler equations are inconsistent, there is no lattice, the list is
+empty and both sides are `0`.
 """ lattice_contributions
 
 @doc """
@@ -445,6 +522,7 @@ zero, the inverses `A_σ^{-1}` for the facets `σ`, the link modules `L_{Λ,F}` 
 `Λ` and every face `F` of `Δ_Λ` with their profiles, ranks and Cohen–Macaulay property, and the
 spans `F ∪ U_Λ` of the links that are not Cohen–Macaulay. Near `β`, the rank-jumping parameters
 form the union of the spaces spanned by the columns in these spans ([HG] Corollary 5.11).
+Each call copies the neighborhood, including its links and their relative face modules.
 """ parameter_neighborhood
 
 @doc """
@@ -454,7 +532,8 @@ The profile and the Euler–Koszul ranks at `β + eta`. If `eta` lies in the nei
 `parameter_neighborhood(G)`, they are computed from the links of `G` ([HG] Theorem 5.10), and the
 pairs `(lattice, F)` and the labels of the lattices at `β + eta` are returned; otherwise the
 system at `β + eta` is computed directly and `method` is `"direct"`. With `verify=true` the
-neighborhood formula is compared with the direct computation.
+neighborhood formula is compared with the direct computation. The faces in `pairs` are copies,
+so changing them leaves the neighborhood of `G` unchanged.
 """ nearby_parameter
 
 @doc """
@@ -466,7 +545,8 @@ The ideals of minors of the graded minimal free resolution of the parameter modu
 `k`, and `I[(p,j)] = I_{ρ_p - j + 1}(φ_{p+1})`. Each ideal is given by its reduced Gröbner basis
 for the degree reverse lexicographic order, every polynomial as a list of `(exponent, coefficient)`
 pairs with leading coefficient one. The fields `betti`, `generic_ranks` and `differentials`
-describe the resolution.
+describe the resolution. The resolution is computed once for `G`. Each call returns a copy of
+its matrices and of the ideals, including the exponent vectors of the polynomials.
 """ jump_ideals
 
 @doc """
@@ -479,7 +559,8 @@ vary in `R = ℚ[u_1, …, u_m]` with the good faces fixed ([VK] Theorem 4.5, Co
 rank of `δ`. The field `split_ideals` gives, for each maximal face of `(s,t]`, the ideal of maximal
 minors of its columns (by [VK] Remark 3.1 these faces suffice for the hypothesis of [VK]), and for `m = 1` the field `orders` gives the orders `ν_j` at `u = 0`
 (their differences are the orders of the elementary divisors at `u = 0`). Ideals are reduced Gröbner bases as in [`jump_ideals`](@ref); no radical
-is taken.
+is taken. In one variable the differential is reduced to Smith form. The limit on enumerating
+minors also applies to the splitting condition for each maximal face.
 """ column_jump_ideals
 
 @doc """
@@ -504,10 +585,11 @@ Formal series solutions and structure analysis of homogeneous GKZ (A-hypergeomet
 exact arithmetic, for resonant parameters as well.
 
 [HG] R. Nakano, Logarithmic series solutions and rank jumps of homogeneous A-hypergeometric systems,
-GKZSeries-papers, tag v1, https://github.com/NAKANORyunosuke/GKZSeries-papers.
+GKZSeries-papers, tag v1 (commit 007bdc8),
+https://github.com/NAKANORyunosuke/GKZSeries-papers/tree/007bdc8e6fc882da8b592709bda2360a47fe681d.
 
 [VK] R. Nakano, Variation of the columns in the Koszul complexes for logarithmic series solutions of
-homogeneous A-hypergeometric systems, GKZSeries-papers, tag v1.
+homogeneous A-hypergeometric systems, GKZSeries-papers, tag v1 (commit 007bdc8).
 
 [SST] M. Saito, B. Sturmfels and N. Takayama, Gröbner Deformations of Hypergeometric Differential
 Equations, Springer, 2000.

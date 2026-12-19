@@ -30,6 +30,13 @@ function spectral_sequence(N::RelativeFaceModule; verify::Bool=false)
         v < 0 && error("GKZSeries internal check failed: negative differential rank d_$p($a,$b;$D)")
         v == 0 || (d[(p, a, b, D)] = v)
     end
+    paired = Dict{NTuple{4,Int},Int}()
+    for D in 0:e, q in 1:min(D, e)
+        for ((a, b), v) in _pairs(N, D, q)
+            a < b && (paired[(q - 1, a, b, D)] = v)
+        end
+    end
+    paired == d || error("GKZSeries internal check failed: the differential ranks from the reduction in birth order differ from the difference formula")
     dv(p, a, b, D) = (p < 0 || a < 0 || b > e) ? 0 : get(d, (p, a, b, D), 0)
     E1 = Dict{NTuple{3,Int},Int}()
     for D in 0:e, p in 0:D, r in 0:e

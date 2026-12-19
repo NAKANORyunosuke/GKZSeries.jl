@@ -39,7 +39,7 @@ function _hermite_rows!(M::Matrix{BigInt}, ncols::Int)
     return pivots
 end
 
-function kernel_basis_zz(A::AbstractMatrix{<:Integer})
+function _hermite_kernel(A::AbstractMatrix{<:Integer})
     d, n = size(A)
     M = zeros(BigInt, n, d + n)
     for j in 1:n
@@ -50,8 +50,11 @@ function kernel_basis_zz(A::AbstractMatrix{<:Integer})
     end
     pivots = _hermite_rows!(M, d)
     k = length(pivots)
-    return [M[i, d+1:d+n] for i in k+1:n]
+    index = k == d ? prod((M[r, c] for (r, c) in pivots); init=one(BigInt)) : zero(BigInt)
+    return (index, [M[i, d+1:d+n] for i in k+1:n])
 end
+
+kernel_basis_zz(A::AbstractMatrix{<:Integer}) = _hermite_kernel(A)[2]
 
 struct _LatticeReducer
     basis::Vector{Vector{BigInt}}
@@ -116,7 +119,8 @@ function _subsets(v::Vector{Int}, k::Int)
             push!(out, copy(acc))
             return
         end
-        for i in start:length(v)
+        need = k - length(acc)
+        for i in start:length(v)-need+1
             push!(acc, v[i])
             rec(i + 1, acc)
             pop!(acc)

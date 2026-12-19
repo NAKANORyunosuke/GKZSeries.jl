@@ -234,7 +234,9 @@ function _ideal_basis(gens, d::Int)
     return basis
 end
 
-function jump_ideals(G::GKZSystem)
+jump_ideals(G::GKZSystem) = deepcopy(_jump_ideals(G))
+
+function _jump_ideals(G::GKZSystem)
     haskey(G.cache, :jump_ideals) && return G.cache[:jump_ideals]
     is_consistent(G) || throw(GKZInputError("the Euler equations are inconsistent: there are no exponent lattices"))
     A = _reduced_matrix(G)

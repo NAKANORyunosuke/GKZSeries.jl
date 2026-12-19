@@ -1,7 +1,10 @@
 const RATIONAL_PATTERN = r"^-?[0-9]+(/[0-9]+)?$"
 
 parse_rational(x::Integer) = QQ(x)
-parse_rational(x::Rational) = QQ(x)
+function parse_rational(x::Rational)
+    iszero(denominator(x)) && throw(GKZInputError("zero denominator"))
+    return QQ(x)
+end
 
 function parse_rational(x::AbstractString)
     s = strip(x)

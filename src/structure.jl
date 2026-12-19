@@ -75,7 +75,10 @@ end
 
 function lattice_contributions(G::GKZSystem)
     out = [_contribution(i - 1, L.module_, L.simplex_count) for (i, L) in enumerate(G.lattices)]
-    sum((c.excess for c in out); init=0) == rank_jump(G) || error("GKZSeries internal check failed: the excesses do not add up to the rank jump")
+    jump = rank_jump(G)
+    sum((c.excess for c in out); init=0) == jump || error("GKZSeries internal check failed: the excesses do not add up to the rank jump")
+    alternating = sum((isodd(p) ? c.ranks[p+1] : -c.ranks[p+1] for c in out for p in 1:length(c.ranks)-1); init=0)
+    alternating == jump || error("GKZSeries internal check failed: the alternating sum $alternating of the higher Euler–Koszul ranks differs from the rank jump $jump")
     return out
 end
 
@@ -164,7 +167,17 @@ function _link(G::GKZSystem, index::Int, F::Vector{Int})
     return LinkData(index, copy(F), span, N, c.profile, c.ranks, c.cohen_macaulay)
 end
 
+function _copy_link(l::LinkData)
+    return LinkData(l.lattice, copy(l.face), copy(l.span), _copy_module(l.module_), copy(l.profile), copy(l.ranks), l.cohen_macaulay)
+end
+
 function parameter_neighborhood(G::GKZSystem)
+    H = _parameter_neighborhood(G)
+    return ParameterNeighborhood(H.epsilon, copy.(H.facets), copy.(H.inverses), _copy_link.(H.links),
+        copy.(H.jump_arrangement), deepcopy(H.strata))
+end
+
+function _parameter_neighborhood(G::GKZSystem)
     haskey(G.cache, :neighborhood) && return G.cache[:neighborhood]
     is_consistent(G) || throw(GKZInputError("the Euler equations are inconsistent: there are no exponent lattices"))
     A = _reduced_matrix(G)
@@ -184,7 +197,7 @@ function parameter_neighborhood(G::GKZSystem)
         end
     end
     arrangement = sort!(unique([l.span for l in links if !l.cohen_macaulay]))
-    result = ParameterNeighborhood(epsilon, copy(G.facets), inverses, links, arrangement, _strata(G, links))
+    result = ParameterNeighborhood(epsilon, G.facets, inverses, links, arrangement, _strata(G, links))
     G.cache[:neighborhood] = result
     return result
 end
@@ -217,7 +230,7 @@ end
 
 function nearby_parameter(G::GKZSystem, eta; verify::Bool=false)
     full, x = _restricted_eta(G, eta)
-    H = parameter_neighborhood(G)
+    H = _parameter_neighborhood(G)
     A = _reduced_matrix(G)
     d = system_rank(G)
     inside = all(maximum(abs.(Minv * x); init=zero(QQ)) < H.epsilon for Minv in H.inverses)
@@ -240,7 +253,7 @@ function nearby_parameter(G::GKZSystem, eta; verify::Bool=false)
         for v in l.span
             lambda[v+1] += coordinate[v]
         end
-        push!(pairs, (l.lattice, l.face))
+        push!(pairs, (l.lattice, copy(l.face)))
         push!(labels, _frac.(lambda))
         push!(chosen, l)
         profile .+= _padded(l.profile, d + 1)

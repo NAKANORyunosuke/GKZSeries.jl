@@ -7,7 +7,7 @@ export logarithmic_profile, cumulative_dimensions, logarithm_free_dimension, sol
 export koszul_dimensions, euler_koszul_ranks
 export SpectralSequenceData, spectral_sequence, image_rank_direct
 export parse_rational
-export GKZSystem, ExponentLattice, system_rank, is_consistent, triangulation, initial_ideal, toric_ideal
+export GKZSystem, GKZPreprocessing, ExponentLattice, system_rank, is_consistent, triangulation, initial_ideal, toric_ideal
 export fake_indicial_ideal, normalized_volume, simplex_indices, exponent_lattices, relative_face_module, relative_face_modules, holonomic_rank, rank_jump
 export SeriesBasisElement, canonical_base, series_string, coefficient_modules, series_basis, series_coefficient, truncated_series, series_in_box, check_series, check_basis_independence
 export LeadingGroup, leading_groups, actual_exponents, leading_logarithmic_profile, joint_logarithmic_profile
@@ -44,6 +44,7 @@ include("relative_links.jl")
 include("spectral_sequence.jl")
 include("integer_lattice.jl")
 include("gkz_system.jl")
+include("degree_basis.jl")
 include("series.jl")
 include("leading.jl")
 include("structure.jl")

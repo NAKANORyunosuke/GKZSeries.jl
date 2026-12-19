@@ -13,7 +13,7 @@ const MINOR_LIMIT = 200000
 
 function _exact(x)
     x isa AbstractString && return parse_rational(x)
-    (x isa Integer || x isa Rational) && return QQ(x)
+    (x isa Integer || x isa Rational) && return parse_rational(x)
     throw(GKZUnsupportedError("coefficients must be exact rational numbers or their strings"))
 end
 
@@ -66,7 +66,7 @@ function column_jump_ideals(columns, good_faces, s::Integer, t::Integer, p::Inte
     m = Int(nvariables)
     m >= 1 || throw(GKZInputError("nvariables must be positive"))
     R, u = AbstractAlgebra.polynomial_ring(AbstractAlgebra.QQ, ["u$i" for i in 1:m])
-    rows = collect(columns)
+    rows = columns isa AbstractMatrix ? [collect(row) for row in eachrow(columns)] : collect(columns)
     isempty(rows) && throw(GKZInputError("there are no forms"))
     widths = unique(length.(rows))
     length(widths) == 1 || throw(GKZInputError("rows of columns have different lengths"))
@@ -82,21 +82,19 @@ function column_jump_ideals(columns, good_faces, s::Integer, t::Integer, p::Inte
         push!(faces, G)
     end
     sort!(unique!(faces))
-    faceset = Set(faces)
-    for G in faces, F in _subfaces(G)
-        F in faceset || continue
-        for v in G
-            v in F || sort!(vcat(F, v)) in faceset || throw(GKZInputError("the good faces are not order-convex at $(F) ⊂ $(G)"))
-        end
-    end
-    birth = Dict(G => minimum(length(F) for F in _subfaces(G) if F in faceset) for G in faces)
+    s, t, p, D = Int(s), Int(t), Int(p), Int(D)
+    birth = _face_births(faces, Set(faces))
     rel = [G for G in faces if s < birth[G] <= t]
     relset = Set(rel)
     maximal = [F for F in rel if !any(G -> G != F && issubset(F, G), rel)]
     split = Tuple{Vector{Int},Vector{Vector{Tuple{Vector{Int},QQ}}}}[]
     for F in maximal
         isempty(F) && continue
-        gens = _minors(X[:, F .+ 1], length(F), R)
+        sub = X[:, F .+ 1]
+        nr = count(i -> any(!iszero, view(sub, i, :)), axes(sub, 1))
+        binomial(big(nr), length(F)) <= MINOR_LIMIT ||
+            throw(GKZResourceLimitError("the split ideal of face $F needs more than $MINOR_LIMIT minors"))
+        gens = _minors(sub, length(F), R)
         isempty(gens) && throw(GKZInputError("the columns of face $(F) are dependent for every value of the parameters"))
         push!(split, (F, _ideal_basis(gens, m)))
     end
@@ -116,6 +114,7 @@ function column_jump_ideals(columns, good_faces, s::Integer, t::Integer, p::Inte
                 push!(mons, a)
             end
         end
+        isempty(mons) && return Tuple{Vector{Int},Vector{Int}}[]
         return [(a, I) for I in _combinations(e, q) for a in mons]
     end
     src = basis(p + 1)
@@ -137,6 +136,10 @@ function column_jump_ideals(columns, good_faces, s::Integer, t::Integer, p::Inte
         end
     end
     r, rest = _constant_reduction(delta)
+    if m == 1
+        rho, ideals, orders = _univariate_minors(rest, r)
+        return ColumnJumpIdeals(m, (s, t), p, D, rho, ideals, split, orders)
+    end
     Fq = AbstractAlgebra.fraction_field(R)
     rho = r + ((isempty(rest)) ? 0 : AbstractAlgebra.rank(AbstractAlgebra.matrix(Fq, [Fq(x) for x in rest])))
     ideals = Dict{Int,Vector{Vector{Tuple{Vector{Int},QQ}}}}()
@@ -153,16 +156,37 @@ function column_jump_ideals(columns, good_faces, s::Integer, t::Integer, p::Inte
             throw(GKZResourceLimitError("the ideal of $k-minors of a $(nr) × $(nc) matrix needs more than $MINOR_LIMIT minors"))
         ideals[j] = _ideal_basis(_minors(rest, k, R), m)
     end
-    orders = nothing
-    if m == 1
-        orders = Int[]
-        for j in 1:rho
-            B = ideals[j]
-            length(B) == 1 || error("GKZSeries: internal check failed: an ideal of one variable is not principal")
-            push!(orders, minimum(e[1] for (e, _) in B[1]))
+    return ColumnJumpIdeals(m, (s, t), p, D, rho, ideals, split, nothing)
+end
+
+function _univariate_minors(rest, r)
+    R, u = AbstractAlgebra.polynomial_ring(AbstractAlgebra.QQ, "u")
+    factors = fill(one(R), r)
+    if !isempty(rest)
+        A = AbstractAlgebra.zero_matrix(R, size(rest)...)
+        for j in axes(rest, 2), i in axes(rest, 1)
+            f = rest[i, j]
+            iszero(f) && continue
+            A[i, j] = sum(c * u^e[1] for (c, e) in zip(AbstractAlgebra.coefficients(f), AbstractAlgebra.exponent_vectors(f)))
+        end
+        S = AbstractAlgebra.snf(A)
+        for i in 1:min(size(S)...)
+            d = S[i, i]
+            iszero(d) || push!(factors, d * inv(AbstractAlgebra.leading_coefficient(d)))
         end
     end
-    return ColumnJumpIdeals(m, (Int(s), Int(t)), Int(p), Int(D), rho, ideals, split, orders)
+    rho = length(factors)
+    ideals = Dict{Int,Vector{Vector{Tuple{Vector{Int},QQ}}}}()
+    orders = zeros(Int, rho)
+    g = one(R)
+    for (k, d) in enumerate(factors)
+        g *= d
+        j = rho - k + 1
+        B = [([i], QQ(AbstractAlgebra.coeff(g, i))) for i in AbstractAlgebra.degree(g):-1:0 if !iszero(AbstractAlgebra.coeff(g, i))]
+        ideals[j] = [B]
+        orders[j] = last(B)[1][1]
+    end
+    return rho, ideals, orders
 end
 
 function rank_drop(J::ColumnJumpIdeals, point)

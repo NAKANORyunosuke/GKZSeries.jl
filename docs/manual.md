@@ -69,8 +69,8 @@ The computation follows [HG].
 
 References
 
-- [HG] R. Nakano, *Logarithmic series solutions and rank jumps of homogeneous A-hypergeometric systems*, GKZSeries-papers, tag v1, https://github.com/NAKANORyunosuke/GKZSeries-papers.
-- [VK] R. Nakano, *Variation of the columns in the Koszul complexes for logarithmic series solutions of homogeneous A-hypergeometric systems*, GKZSeries-papers, tag v1.
+- [HG] R. Nakano, *Logarithmic series solutions and rank jumps of homogeneous A-hypergeometric systems*, GKZSeries-papers, tag v1 (commit 007bdc8), https://github.com/NAKANORyunosuke/GKZSeries-papers/tree/007bdc8e6fc882da8b592709bda2360a47fe681d.
+- [VK] R. Nakano, *Variation of the columns in the Koszul complexes for logarithmic series solutions of homogeneous A-hypergeometric systems*, GKZSeries-papers, tag v1 (commit 007bdc8).
 - [SST] M. Saito, B. Sturmfels and N. Takayama, *Gröbner Deformations of Hypergeometric Differential Equations*, Springer, 2000.
 - [St] B. Sturmfels, *Gröbner Bases and Convex Polytopes*, American Mathematical Society, 1996.
 - [Ok] G. Okuyama, *Finite directional coefficient modules over Euler fibers of A-hypergeometric systems*, preprint, arXiv:2609.02449v3.
@@ -80,13 +80,23 @@ References
 - `A` is an integer matrix. Its rows may be dependent; the package keeps a maximal set of independent
   rows, and the Euler equations must be consistent for the lattices to exist (otherwise
   `is_consistent` is false and the space of solutions is zero).
+- If the Euler equations are inconsistent, a linear combination of the Euler operators of all rows
+  is a nonzero constant. Then `fake_indicial_ideal` returns the single generator `1`, and
+  `fake_exponents`, `unrealized_fake_exponents`, `actual_exponents`, `canonical_base`, `series_basis`,
+  `exponent_lattices` and `lattice_contributions` are empty. The profiles and the Euler–Koszul ranks are
+  zero, `holonomic_rank` and `rank_jump` are 0, and `normalized_volume` is unchanged. `standard_pairs`
+  does not depend on `β` and is the same as for a consistent system. These results do not depend on the
+  order of the rows.
 - The row space of `A` contains `(1, …, 1)` (homogeneity). Otherwise the input is refused as
   unsupported.
 - `β` and `w` are exact rational numbers, given as integers, rationals or strings such as `"-3/4"`.
   Floating-point numbers are refused. Symbolic parameters are not supported.
 - `w` must be generic: `in_w(I_A)` must be a monomial ideal for the convention that the initial term is
   the term of largest weight. Otherwise the input is refused; the package never perturbs `w`.
-- Indices of columns, faces, lattices and degrees start at 0.
+- Indices of columns, faces, lattices and degrees are integers starting at 0.
+- Weight bounds for truncation and substitution must be nonnegative exact rationals.
+  A box uses exact rational corners. The enumeration intersects each stratum with the box
+  before computing coefficients.
 - Three kinds of stops are distinguished: invalid input, unsupported input and a resource limit. A
   resource limit never means that a space is zero.
 - For the relative face module, the projected columns must have full row rank, the columns of every
@@ -99,7 +109,7 @@ References
 |---|---|
 | Relative face module from projected columns and good faces | `RelativeFaceModule(columns, good_faces; nvertices)` |
 | `e`, good faces, births, minimal good faces | `nforms`, `good_faces`, `births`, `minimal_good_faces` |
-| `c_p(s,t;D) = dim H_p(Θ; N_t/N_s)_D` | `interval_homology(N, s, t, p, D; backend = :direct)` (also `:link`, `:cycles`) |
+| `c_p(s,t;D) = dim H_p(Θ; N_t/N_s)_D` | `interval_homology(N, s, t, p, D; backend = :support)` (also `:direct`, `:link`, `:cycles`) |
 | Number of independent cycles of the `cycles` backend | `cycle_count(N, s, t, p, D)` |
 | All nonzero `c_p(s,t;D)`, `h_r(D)` | `interval_homology_table(N)`, `quotient_dimensions(N)` |
 | `P(t)`, `C_q`, logarithm-free solutions, `P(1)` | `logarithmic_profile`, `cumulative_dimensions`, `logarithm_free_dimension`, `solution_dimension` |
@@ -120,7 +130,38 @@ References
 | Column variation | `column_jump_ideals(columns, faces, s, t, p, D; nvariables)`, `rank_drop(J, point)` |
 
 Every function has a docstring (`?name` in the REPL). Errors are `GKZInputError`, `GKZUnsupportedError`
-and `GKZResourceLimitError`.
+and `GKZResourceLimitError`. The semigroup memberships for the good faces and the realized negative
+supports stop with `GKZResourceLimitError` when the height of the target or the number of reachable
+classes, with the heights divided by the gcd of the usable generator heights, exceeds `10^7`.
+
+`check_series(G, S, K)` substitutes `S` into the Euler equations of `G` (all rows, with the matrix
+and the parameter of `G`) and the toric equations of `G`. For an inconsistent `G` every nonzero
+series fails. Bounds and exponents of any size are exact. The enumeration in `truncated_series`
+stops with `GKZResourceLimitError` if more than `10^7` points would be enumerated.
+
+For a box with equal corners, `series_in_box` checks only that point. It returns an empty
+list if the point is outside the lattice or its coefficient is zero. The independence check
+`check_basis_independence` also uses individual coefficients.
+
+When the base exponent `λ` and the requested exponent `v` are integral and only the constant
+term of the normalizing factor is needed, `series_coefficient` cancels common factors before
+multiplication. It raises `GKZResourceLimitError` if a remaining interval has more than `10^7`
+factors. In the other cases the limit applies to each `|λ_j - v_j|`.
+
+### Reusing computations
+
+`GKZPreprocessing(A, w)` owns the data used to build systems for different parameters. Each
+`GKZSystem(P, beta)` has its own arrays and caches. Keep the system to reuse its computed bases,
+neighborhood and resolution. The fields of these two objects and of `RelativeFaceModule` are internal.
+
+You may edit the arrays and dictionaries returned by the functions, including those in the result
+fields listed below. For example, sorting the facets of `parameter_neighborhood(G)` or editing a
+face in `nearby_parameter(G, eta).pairs` leaves subsequent computations on `G` unchanged.
+
+Each call of `series_basis(G)` copies the data of each lattice once. Elements of the same lattice
+share these data within that basis. Likewise, `relative_face_module(L)` returns the module of the
+lattice `L` you pass in. The modules returned by `exponent_lattices(G)`, `relative_face_modules(G)`
+and `parameter_neighborhood(G)` start with empty caches. Keep a module to reuse its tables.
 
 ### Components of the results
 
@@ -145,15 +186,15 @@ The three implementations share the mathematical specification but not code; whe
 | Step | Principle |
 |---|---|
 | Toric ideal | Saturation by elimination of `t·x_1⋯x_n - 1` from the binomials of a lattice basis of `ker A` (Groebner.jl) |
-| `in_w(I_A)` and genericity | A Gröbner basis for a matrix order with `w` first; each element must have one term of largest weight |
+| `in_w(I_A)` and genericity | A Gröbner basis for a matrix order equivalent to `w` on each toric fiber. Each element must have a unique term of largest weight |
 | Triangulation | The lower hull and the radical of `in_w(I_A)`, compared with each other |
 | Residue classes `ℤA/ℤA_σ` | Breadth-first search adding columns `a_j`, classes told apart by fractional parts of `A_σ^{-1} r` |
 | Semigroup membership | Reduction to faces of the cone and dynamic programming on the values of the support functions |
 | Lattice points of strata | Fourier–Motzkin elimination in coordinates of a basis of `ker_ℤ A` |
 | Koszul homology `c_p(s,t;D)` | Ranks of exact rational matrices on monomial bases restricted by births |
-| Coefficient spaces `M_D` | Greedy choice of monomials outside the span of `Θ N_{D-1}` |
+| Coefficient spaces `M_D` | Degree by degree: candidates `s_j b` and `s^F`, the relations of degree `D` lifted through the coordinates of degree `D-1`, elimination with the last candidate as pivot and back substitution, which give the multiplication matrices; coordinates of a monomial are composed lazily and memoized |
 | Minimal free resolution for the jump ideals | Linear algebra degree by degree |
-| Jump ideals of a column variation | Pivoting on constant entries, then minors of the remaining matrix |
+| Jump ideals of a column variation | Constant pivots followed by Smith form in one variable or minors in several variables |
 
 ### Reduction to faces of the cone
 
@@ -205,8 +246,8 @@ mathematical specification and use different principles where possible, is used 
 and never as the only evidence.
 
 - Shared test cases: 43 relative face modules (expected values from hand computation, [VK] Example 6.1 and
-  the reference implementation), 22 GKZ systems with `d ≤ 3` and `n ≤ 4` (hand computation and examples of [HG]),
-  8 series cases (hand computation; the binomial series and the Γ-series of the conic, of the Gauss system and
+  the reference implementation), 24 GKZ systems with `d ≤ 3` and `n ≤ 4` (hand computation and examples of [HG]),
+  12 series cases (hand computation; the binomial series and the Γ-series of the conic, of the Gauss system and
   of the Appell `F_1` system from the literature), 2 structure cases and 3 cases of the jump ideals of a column
   variation.
 - Lattice indices of the facets, the facets giving each lattice, the fake indicial ideal (the fake exponents
@@ -220,6 +261,9 @@ and never as the only evidence.
   data against initial forms of the series; invariance under row operations, column permutations and
   changes of `w` within the same chamber; the formulas of [HG] §5.3 against direct computation at 7841
   nearby parameters; and the jump ideals pointwise.
+- At relative weight 1 the coefficient rows have rank 2600 and 472 are empty. Extending 489
+  series to the largest minimum weight of a stratum in their lattice gives rank 3081 over the
+  rationals. Each extension agrees with the original truncation on restriction.
 - Each test suite also checks internal identities between ranks, profiles, Koszul homology and the
   spectral sequence of the filtration.
 
@@ -243,44 +287,48 @@ Times in seconds on the inputs below (the conic, the quartic with a rank jump, t
 
 | input | construction | Gröbner basis | lattice enumeration | semigroup membership | coefficient modules | log degrees | series basis | spectral sequence | total | max RSS (MB) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| conic-resonant | 0.001 | 0.001 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.007 | 1019.457 |
-| quartic-jump | 0.666 | 0.002 | 0.000 | 0.000 | 0.061 | 0.000 | 0.000 | 0.000 | 0.725 | 1018.234 |
-| gauss-resonant | 0.202 | 0.001 | 0.000 | 0.000 | 0.130 | 0.000 | 0.000 | 0.002 | 0.334 | 1035.324 |
-| plane-five | 0.876 | 0.003 | 0.000 | 0.000 | 0.077 | 0.000 | 0.000 | 0.002 | 0.968 | 1123.582 |
-| appell-f1 | 0.947 | 0.002 | 0.000 | 0.000 | 0.233 | 0.002 | 0.000 | 0.041 | 1.227 | 1039.520 |
-| lauricella-fd3 | 2.216 | 0.004 | 0.001 | 0.001 | 2.393 | 0.028 | 0.000 | 0.705 | 5.355 | 1295.566 |
-| octagon | 0.948 | 0.103 | 0.002 | 0.000 | 1.235 | 0.000 | 0.000 | 0.002 | 2.389 | 1124.340 |
+| conic-resonant | 0.001 | 0.002 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.003 | 1103.145 |
+| quartic-jump | 1.310 | 0.002 | 0.000 | 0.000 | 0.100 | 0.000 | 0.046 | 0.000 | 1.460 | 1108.957 |
+| gauss-resonant | 0.431 | 0.197 | 0.000 | 0.000 | 0.129 | 0.000 | 0.000 | 0.000 | 0.761 | 1111.953 |
+| plane-five | 1.319 | 0.002 | 0.001 | 0.000 | 0.065 | 0.000 | 0.050 | 0.000 | 1.434 | 1116.164 |
+| appell-f1 | 0.460 | 0.337 | 0.001 | 0.000 | 0.135 | 0.000 | 0.000 | 0.037 | 0.972 | 1121.461 |
+| lauricella-fd3 | 0.480 | 0.342 | 0.001 | 0.001 | 0.130 | 0.000 | 0.001 | 0.055 | 1.007 | 1165.887 |
+| octagon | 2.197 | 0.014 | 0.002 | 0.000 | 1.356 | 0.000 | 0.120 | 0.000 | 3.712 | 1170.422 |
 
 ### Backends for the interval homology `c_p(s,t;D)`
 
 
-All cells `(s,t,p,D)` of every relative face module of the input, on fresh modules (no shared caches). The cycles column omits the cells beyond the cycle limit.
+All cells `(s,t,p,D)` of every relative face module of the input, on fresh modules (no shared caches). The cycles column omits the cells beyond the cycle limit; the number of cycles is computed before the timing, on another module.
 | input | language | cells | direct | link | cycles (cells) |
 |---|---|---|---|---|---|
-| conic-resonant | Julia | 37 | 0.000 | 0.000 | 0.002 (37) |
-| quartic-jump | Julia | 38 | 0.000 | 0.001 | 0.002 (38) |
-| gauss-resonant | Julia | 100 | 0.002 | 0.004 | 0.134 (100) |
-| plane-five | Julia | 109 | 0.004 | 0.005 | 4.722 (97) |
-| appell-f1 | Julia | 225 | 0.044 | 0.091 | 0.328 (185) |
-| lauricella-fd3 | Julia | 441 | 0.942 | 1.267 | 3.454 (375) |
-| octagon | Julia | 247 | 0.003 | 0.005 | 0.219 (247) |
+| conic-resonant | Julia | 37 | 0.000 | 0.000 | 0.000 (37) |
+| quartic-jump | Julia | 38 | 0.000 | 0.000 | 0.000 (38) |
+| gauss-resonant | Julia | 100 | 0.001 | 0.001 | 0.045 (100) |
+| plane-five | Julia | 109 | 0.000 | 0.001 | 0.007 (97) |
+| appell-f1 | Julia | 225 | 0.003 | 0.042 | 0.022 (185) |
+| lauricella-fd3 | Julia | 441 | 0.077 | 0.192 | 0.356 (375) |
+| octagon | Julia | 247 | 0.001 | 0.001 | 0.006 (247) |
 
 ## 10. Limitations
 
 - Only rational parameters are supported.
 - All computations are exact; the cost grows quickly with `n`, with the volume and with the number of
-  good faces. The `cycles` backend refuses cycle graphs with more than 14 independent cycles, and the
-  ideals of minors of a column variation are limited to 200000 minors.
+  good faces. The `cycles` backend refuses cycle graphs with more than 14 independent cycles.
+- Enumeration for a column variation is limited to 200000 candidate minors per ideal,
+  including the splitting condition for each maximal face. For the differential in one variable,
+  products of monic Smith factors give the determinantal ideals without enumerating minors.
 - The hand-computed test cases of GKZ systems are small (`d ≤ 3`, `n ≤ 4`); larger systems are covered
   by the sweep only.
 - Truncated substitution checks a series only up to the chosen weight.
+- For the matrix order, the package clears denominators and common factors after subtracting the minimum. If needed it first subtracts a vector in the row space of `A`. These transformations preserve comparisons on each fiber. The original weight determines the series cuts. On 64-bit systems, the order allows weights up to `2^31` and input binomials of degree up to `2^32 - 1`, so their weighted degrees fit in a signed 64-bit integer. Larger inputs to this order raise `GKZResourceLimitError`.
+- Explicit subface enumeration is limited to 1048576 subfaces per face. The constructor can instead scan the given good faces.
 
 ## 11. Citation information
 
 Please cite the papers and the package.
 
-- [HG] R. Nakano, *Logarithmic series solutions and rank jumps of homogeneous A-hypergeometric systems*, GKZSeries-papers, tag v1, https://github.com/NAKANORyunosuke/GKZSeries-papers.
-- [VK] R. Nakano, *Variation of the columns in the Koszul complexes for logarithmic series solutions of homogeneous A-hypergeometric systems*, GKZSeries-papers, tag v1.
+- [HG] R. Nakano, *Logarithmic series solutions and rank jumps of homogeneous A-hypergeometric systems*, GKZSeries-papers, tag v1 (commit 007bdc8), https://github.com/NAKANORyunosuke/GKZSeries-papers/tree/007bdc8e6fc882da8b592709bda2360a47fe681d.
+- [VK] R. Nakano, *Variation of the columns in the Koszul complexes for logarithmic series solutions of homogeneous A-hypergeometric systems*, GKZSeries-papers, tag v1 (commit 007bdc8).
 
 ```bibtex
 @misc{GKZSeries,
